@@ -325,6 +325,8 @@ struct MHARunnerParams
     // Scratch buffer (partialO + partialStats) for MultiCtasKv mode in trtllm-gen generation-style kernels.
     // Only required when the sparse context path selects a GmemReduction cubin; nullptr otherwise.
     void* multiCtasKvScratchPtr = nullptr;
+    void* contextBackendWorkspace = nullptr;
+    size_t contextBackendWorkspaceBytes = 0;
     // Per-CTA counter buffer for MultiCtasKv mode synchronization; sized as sizeof(int32_t) * SM count.
     int32_t* multiCtasKvCounterPtr = nullptr;
     // The bmm1 scale device ptr (only used by fp8 kernels).

@@ -67,6 +67,7 @@ struct AttentionContextWorkspaceSizes
     size_t sageVScale{};
     size_t cpWorkspace{};
     size_t fmhaMultiCtasKvScratch{};
+    size_t contextBackend{};
 };
 
 struct AttentionContextWorkspaceLayout
@@ -98,6 +99,7 @@ struct AttentionContextWorkspaceLayout
     WorkspaceSlice sageVScale{};
     WorkspaceSlice cpWorkspace{};
     WorkspaceSlice fmhaMultiCtasKvScratch{};
+    WorkspaceSlice contextBackend{};
     size_t totalSize{};
 };
 
@@ -133,6 +135,7 @@ struct AttentionContextWorkspaceViews
     T* gatherOutBuffer{};
     int* cuCpPartialSeqlens{};
     void* fmhaMultiCtasKvScratch{};
+    void* contextBackend{};
 };
 
 struct AttentionGenerationWorkspaceSizes
@@ -256,6 +259,7 @@ public:
         layout.sageVScale = nextSlice(offset, sizes.sageVScale, alignment);
         layout.cpWorkspace = nextSlice(offset, sizes.cpWorkspace, alignment);
         layout.fmhaMultiCtasKvScratch = nextSlice(offset, sizes.fmhaMultiCtasKvScratch, alignment);
+        layout.contextBackend = nextSlice(offset, sizes.contextBackend, alignment);
         layout.totalSize = offset;
         return layout;
     }
@@ -301,6 +305,7 @@ public:
             views.cuCpPartialSeqlens = reinterpret_cast<int*>(views.gatherOutBuffer + cpBufferElements);
         }
         views.fmhaMultiCtasKvScratch = ptr<void>(workspace, layout.fmhaMultiCtasKvScratch);
+        views.contextBackend = ptr<void>(workspace, layout.contextBackend);
         return views;
     }
 

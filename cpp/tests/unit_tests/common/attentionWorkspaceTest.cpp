@@ -153,6 +153,7 @@ TEST(AttentionWorkspaceManagerTest, ContextLayoutMatchesAttentionOpOrdering)
     sizes.sageKScale = 103;
     sizes.sageVScale = 107;
     sizes.cpWorkspace = 109;
+    sizes.contextBackend = 113;
 
     auto const layout = tcop::AttentionWorkspaceManager::buildContextLayout(sizes);
 
@@ -183,6 +184,7 @@ TEST(AttentionWorkspaceManagerTest, ContextLayoutMatchesAttentionOpOrdering)
     expectNextSlice("sageKScale", layout.sageKScale, sizes.sageKScale, expectedOffset);
     expectNextSlice("sageVScale", layout.sageVScale, sizes.sageVScale, expectedOffset);
     expectNextSlice("cpWorkspace", layout.cpWorkspace, sizes.cpWorkspace, expectedOffset);
+    expectNextSlice("contextBackend", layout.contextBackend, sizes.contextBackend, expectedOffset);
     EXPECT_EQ(layout.totalSize, expectedOffset);
 }
 
@@ -226,6 +228,7 @@ TEST(AttentionWorkspaceManagerTest, MaterializeContextReturnsTypedViewsAndNullZe
     expectPtrAt(views.tokensInfo, base, layout.tokensInfo);
     expectPtrAt(views.fmhaTileCounter, base, layout.fmhaTileCounter);
     expectPtrAt(views.fmhaBmm1Scale, base, layout.fmhaBmm1Scale);
+    EXPECT_EQ(views.contextBackend, nullptr);
     expectPtrAt(views.gatherInBuffer, base, layout.cpWorkspace);
 
     auto* const expectedGatherOutBuffer

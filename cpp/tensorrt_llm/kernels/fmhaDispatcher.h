@@ -18,6 +18,7 @@
 
 #include "tensorrt_llm/common/config.h"
 #include "tensorrt_llm/common/opUtils.h"
+#include "tensorrt_llm/kernels/contextAttentionBackend.h"
 #include "tensorrt_llm/kernels/contextFusedMultiHeadAttention/fmhaRunner.h"
 #include "tensorrt_llm/kernels/contextFusedMultiHeadAttention/fused_multihead_attention_common.h"
 #include "tensorrt_llm/kernels/trtllmGenKernels/fmha/fmhaRunner.h"
@@ -49,6 +50,8 @@ public:
         return mFixedParams.attentionInputLayout != kernels::AttentionInputLayout::PACKED_QKV;
     }
 
+    size_t getContextBackendWorkspaceSize() const;
+
     // Run the fmha kernel.
     void run(tensorrt_llm::kernels::MHARunnerParams runnerParams);
 
@@ -64,6 +67,8 @@ private:
     // Cached SM count to avoid repeated cudaDeviceGetAttribute calls in the per-iter
     // FMHA dispatch hot path (isSupported / run).
     int mMultiProcessorCount{0};
+    TllmContextAttentionBackendV1 const* mContextBackend{nullptr};
+    TllmContextAttentionConfigV1 mContextBackendConfig{};
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

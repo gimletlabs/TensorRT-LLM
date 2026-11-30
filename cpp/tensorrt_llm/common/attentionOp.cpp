@@ -976,6 +976,7 @@ size_t AttentionOp::getWorkspaceSizeForContext(tensorrt_llm::DataType type, int3
     workspaceSizes.sageVScale = sage_v_sfs_buffer_size;
     workspaceSizes.cpWorkspace = cpWorkspaceSize;
     workspaceSizes.fmhaMultiCtasKvScratch = fmha_multi_ctas_kv_scratch_size;
+    workspaceSizes.contextBackend = mEnableContextFMHA ? mFmhaDispatcher->getContextBackendWorkspaceSize() : 0;
     context_workspace_size = AttentionWorkspaceManager::buildContextLayout(workspaceSizes).totalSize;
 
     return context_workspace_size;
@@ -1708,6 +1709,7 @@ int AttentionOp::enqueueContext(EnqueueContextParams<T> const& params, cudaStrea
     workspaceSizes.sageVScale = sage_v_sfs_buffer_size;
     workspaceSizes.cpWorkspace = cpWorkspaceSize;
     workspaceSizes.fmhaMultiCtasKvScratch = fmha_multi_ctas_kv_scratch_size;
+    workspaceSizes.contextBackend = mEnableContextFMHA ? mFmhaDispatcher->getContextBackendWorkspaceSize() : 0;
     auto const workspaceLayout = AttentionWorkspaceManager::buildContextLayout(workspaceSizes);
     auto const workspaceViews = AttentionWorkspaceManager::materializeContext<T>(
         params.workspace, workspaceLayout, cpMaxPadedSequenceLength, getHeadSize(), mNumHeads, mNumKVHeads);
@@ -2076,6 +2078,8 @@ int AttentionOp::enqueueContext(EnqueueContextParams<T> const& params, cudaStrea
 
         // Construct the fmha params for running kernels.
         MHARunnerParams fmhaParams{};
+        fmhaParams.contextBackendWorkspace = workspaceViews.contextBackend;
+        fmhaParams.contextBackendWorkspaceBytes = workspaceSizes.contextBackend;
         fmhaParams.b = params.batch_size;
         fmhaParams.qSeqLen = params.input_seq_length;
         fmhaParams.kvSeqLen = max_kv_seq_len;

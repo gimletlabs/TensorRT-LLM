@@ -15,8 +15,10 @@
  */
 
 #include "fmhaDispatcher.h"
+
 #include "tensorrt_llm/common/config.h"
 #include "tensorrt_llm/common/cudaUtils.h"
+#include <cmath>
 
 TRTLLM_NAMESPACE_BEGIN
 
@@ -55,6 +57,19 @@ FmhaDispatcher::FmhaDispatcher(MHARunnerFixedParams fixedParams)
     , mUseTllmGen(tensorrt_llm::common::isSM100Family() && fixedParams.headSize != 72)
     , mMultiProcessorCount(tensorrt_llm::common::getMultiProcessorCount())
 {
+    if (mUseTllmGen && fixedParams.dataType == DATA_TYPE_BF16 && fixedParams.dataTypeKv == DATA_TYPE_BF16
+        && fixedParams.dataTypeOut == DATA_TYPE_BF16
+        && fixedParams.attentionInputLayout == AttentionInputLayout::Q_PAGED_KV
+        && fixedParams.attentionMaskType == ContextAttentionMaskType::CAUSAL && !fixedParams.isSPadded
+        && fixedParams.headSize == fixedParams.headSizeV && !fixedParams.hasAlibi && !fixedParams.saveSoftmax
+        && fixedParams.attnLogitSoftcappingScale == 0 && !fixedParams.useSparseMLA
+        && !fixedParams.useTllmGenSparseAttention && !fixedParams.useSpcompress && !fixedParams.fusesDsv4InvRopeFp8Quant
+        && fixedParams.sageBlockSizeQ == 0 && fixedParams.sageBlockSizeK == 0 && fixedParams.sageBlockSizeV == 0)
+    {
+        mContextBackend = getContextAttentionBackendV1();
+        mContextBackendConfig = {
+            tensorrt_llm::common::getSMVersion(), fixedParams.numQHeads, fixedParams.numKvHeads, fixedParams.headSize};
+    }
     if (mUseTllmGen)
     {
         auto [dataTypeK, dataTypeV] = unpack_kv_data_type(mFixedParams.dataTypeKv);
@@ -164,6 +179,11 @@ bool FmhaDispatcher::isSupported()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+size_t FmhaDispatcher::getContextBackendWorkspaceSize() const
+{
+    return mContextBackend ? mContextBackend->workspaceSize(mContextBackendConfig) : 0;
+}
 
 void FmhaDispatcher::run(MHARunnerParams runnerParams)
 {
@@ -307,6 +327,30 @@ void FmhaDispatcher::run(MHARunnerParams runnerParams)
         }
         tllmRunnerParams.mUsesSpcompress = mFixedParams.useSpcompress;
 
+        if (mContextBackend && runnerParams.b == 1 && runnerParams.qSeqLen > 1
+            && runnerParams.totalQSeqLen == runnerParams.qSeqLen && runnerParams.totalKvSeqLen == runnerParams.kvSeqLen
+            && runnerParams.slidingWindowSize >= runnerParams.kvSeqLen
+            && runnerParams.chunkedAttentionSize >= runnerParams.kvSeqLen && !runnerParams.attentionSinksPtr
+            && !runnerParams.packedMaskPtr && !runnerParams.softmaxStatsPtr && !runnerParams.scaleBmm1Ptr
+            && !runnerParams.scaleBmm2Ptr && !runnerParams.outputSfPtr && !runnerParams.trtllmGenJITWarmup
+            && !runnerParams.dsv4EpilogueFusion.enabled && runnerParams.skipSoftmaxThresholdScaleFactor == 0
+            && runnerParams.skipCorrectionThreshold == 0)
+        {
+            TllmContextAttentionParamsV1 params{mContextBackendConfig, runnerParams.qSeqLen, runnerParams.kvSeqLen,
+                numTokensPerBlock, maxBlocksPerSeq, tllmRunnerParams.qPtr, kvPoolPtr,
+                static_cast<int32_t const*>(kvPageIdxPtr), tllmRunnerParams.cumSeqLensQPtr,
+                tllmRunnerParams.cumSeqLensKvPtr,
+                1.0f / (std::sqrt(float(mFixedParams.headSize)) * mFixedParams.qScaling), runnerParams.outputPtr,
+                runnerParams.stream};
+            bool handled = false;
+            auto const status = mContextBackend->run(
+                params, runnerParams.contextBackendWorkspace, runnerParams.contextBackendWorkspaceBytes, &handled);
+            TLLM_CUDA_CHECK(status);
+            if (handled)
+            {
+                return;
+            }
+        }
         mTllmGenFMHARunner->run(tllmRunnerParams);
     }
     else
