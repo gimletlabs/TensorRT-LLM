@@ -21,7 +21,7 @@
 #include <cuda_runtime_api.h>
 
 // Versioned, namespace-independent boundary for a context-attention provider.
-// All buffers are on the current device. Only single-sequence, unpadded, BF16
+// All buffers are on the current device. Only packed variable-length BF16
 // Q/paged-KV/output with an ordinary bottom-right causal mask reaches this API.
 // No sinks, ALiBi, softcap, sliding window, sparse mask or output statistics.
 struct TllmContextAttentionConfigV1
@@ -35,15 +35,17 @@ struct TllmContextAttentionConfigV1
 struct TllmContextAttentionParamsV1
 {
     TllmContextAttentionConfigV1 config;
+    int32_t batchSize;
+    // Packed token totals across all requests.
     int32_t numQueryTokens;
     int32_t numKvTokens;
     int32_t tokensPerPage;
     int32_t pageTableStride;
     void const* query;
     void const* kvPool;
-    int32_t const* pageTable;    // [2, pageTableStride], independent K/V physical page indices.
-    int32_t const* queryOffsets; // [0, numQueryTokens].
-    int32_t const* kvOffsets;    // [0, numKvTokens].
+    int32_t const* pageTable;    // [batchSize, 2, pageTableStride], independent K/V page indices.
+    int32_t const* queryOffsets; // [batchSize + 1], cumulative packed query lengths.
+    int32_t const* kvOffsets;    // [batchSize + 1], cumulative packed KV lengths.
     float softmaxScale;          // Already includes 1 / (sqrt(headSize) * qScaling).
     void* output;
     cudaStream_t stream;
@@ -51,9 +53,10 @@ struct TllmContextAttentionParamsV1
 
 struct TllmContextAttentionBackendV1
 {
-    // Upper bound for all supported sequence lengths of this fixed configuration.
+    // Upper bound for batches within these request-count and total-token bounds.
     // Zero opts out. Must not access CUDA or allocate device memory.
-    size_t (*workspaceSize)(TllmContextAttentionConfigV1 const&) noexcept;
+    size_t (*workspaceSize)(TllmContextAttentionConfigV1 const&, int32_t maxBatchSize, int32_t maxQueryTokens,
+        int32_t maxKvTokens) noexcept;
     // Set handled=false only before submitting work or changing output. Once work
     // is submitted, failures must propagate; TRT must not silently retry a failed launch.
     cudaError_t (*run)(

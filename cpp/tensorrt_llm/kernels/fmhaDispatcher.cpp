@@ -180,9 +180,12 @@ bool FmhaDispatcher::isSupported()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-size_t FmhaDispatcher::getContextBackendWorkspaceSize() const
+size_t FmhaDispatcher::getContextBackendWorkspaceSize(
+    int32_t maxBatchSize, int32_t maxQueryTokens, int32_t maxKvTokens) const
 {
-    return mContextBackend ? mContextBackend->workspaceSize(mContextBackendConfig) : 0;
+    return mContextBackend
+        ? mContextBackend->workspaceSize(mContextBackendConfig, maxBatchSize, maxQueryTokens, maxKvTokens)
+        : 0;
 }
 
 void FmhaDispatcher::run(MHARunnerParams runnerParams)
@@ -327,8 +330,7 @@ void FmhaDispatcher::run(MHARunnerParams runnerParams)
         }
         tllmRunnerParams.mUsesSpcompress = mFixedParams.useSpcompress;
 
-        if (mContextBackend && runnerParams.b == 1 && runnerParams.qSeqLen > 1
-            && runnerParams.totalQSeqLen == runnerParams.qSeqLen && runnerParams.totalKvSeqLen == runnerParams.kvSeqLen
+        if (mContextBackend && runnerParams.b > 0 && runnerParams.qSeqLen > 1
             && runnerParams.slidingWindowSize >= runnerParams.kvSeqLen
             && runnerParams.chunkedAttentionSize >= runnerParams.kvSeqLen && !runnerParams.attentionSinksPtr
             && !runnerParams.packedMaskPtr && !runnerParams.softmaxStatsPtr && !runnerParams.scaleBmm1Ptr
@@ -336,8 +338,8 @@ void FmhaDispatcher::run(MHARunnerParams runnerParams)
             && !runnerParams.dsv4EpilogueFusion.enabled && runnerParams.skipSoftmaxThresholdScaleFactor == 0
             && runnerParams.skipCorrectionThreshold == 0)
         {
-            TllmContextAttentionParamsV1 params{mContextBackendConfig, runnerParams.qSeqLen, runnerParams.kvSeqLen,
-                numTokensPerBlock, maxBlocksPerSeq, tllmRunnerParams.qPtr, kvPoolPtr,
+            TllmContextAttentionParamsV1 params{mContextBackendConfig, runnerParams.b, runnerParams.totalQSeqLen,
+                runnerParams.totalKvSeqLen, numTokensPerBlock, maxBlocksPerSeq, tllmRunnerParams.qPtr, kvPoolPtr,
                 static_cast<int32_t const*>(kvPageIdxPtr), tllmRunnerParams.cumSeqLensQPtr,
                 tllmRunnerParams.cumSeqLensKvPtr,
                 1.0f / (std::sqrt(float(mFixedParams.headSize)) * mFixedParams.qScaling), runnerParams.outputPtr,

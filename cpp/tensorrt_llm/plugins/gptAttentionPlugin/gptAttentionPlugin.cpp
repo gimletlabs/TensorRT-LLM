@@ -592,8 +592,10 @@ size_t GPTAttentionPlugin::getWorkspaceSize(nvinfer1::PluginTensorDesc const* in
     int const max_blocks_per_sequence
         = (useKVCache() && mPagedKVCache) ? inputs[getIdx(IdxEntry::KV_CACHE_BLOCK_OFFSETS)].dims.d[3] : 0;
 
-    size_t const context_workspace_size
-        = getWorkspaceSizeForContext(type, max_num_seq, max_context_length, cross_kv_length, max_num_tokens);
+    // Cached prefixes can make attended KV much longer than the current query chunk.
+    int const max_total_kv_tokens = max_num_seq * std::max(max_context_length, max_kv_cache_length);
+    size_t const context_workspace_size = getWorkspaceSizeForContext(
+        type, max_num_seq, max_context_length, cross_kv_length, max_num_tokens, max_total_kv_tokens);
 
     size_t const generation_workspace_size = getWorkspaceSizeForGeneration(
         type, max_num_seq, max_kv_cache_length, max_num_tokens, max_blocks_per_sequence);

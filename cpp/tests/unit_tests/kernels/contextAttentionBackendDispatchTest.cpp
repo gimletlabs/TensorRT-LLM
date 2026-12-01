@@ -27,9 +27,10 @@ TllmContextAttentionParamsV1 observed{};
 void* observedWorkspace = nullptr;
 size_t observedBytes = 0;
 
-size_t workspaceSize(TllmContextAttentionConfigV1 const&) noexcept
+size_t workspaceSize(
+    TllmContextAttentionConfigV1 const&, int32_t maxBatchSize, int32_t maxQueryTokens, int32_t maxKvTokens) noexcept
 {
-    return 1024;
+    return static_cast<size_t>(maxBatchSize) * maxQueryTokens * maxKvTokens;
 }
 
 cudaError_t handle(TllmContextAttentionParamsV1 const& params, void* workspace, size_t bytes, bool* handled) noexcept
@@ -62,36 +63,43 @@ TEST(ContextAttentionBackendDispatchTest, PreservesParametersAndSnapshotsProvide
     fixed.headSize = fixed.headSizeV = 64;
     fixed.qScaling = 2;
     tk::FmhaDispatcher beforeRegistration(fixed);
-    EXPECT_EQ(beforeRegistration.getContextBackendWorkspaceSize(), 0);
+    EXPECT_EQ(beforeRegistration.getContextBackendWorkspaceSize(1, 16, 64), 0);
     static TllmContextAttentionBackendV1 const backend{workspaceSize, handle};
     ASSERT_TRUE(tllmRegisterContextAttentionBackendV1(&backend));
-    EXPECT_EQ(beforeRegistration.getContextBackendWorkspaceSize(), 0);
+    EXPECT_EQ(beforeRegistration.getContextBackendWorkspaceSize(1, 16, 64), 0);
     tk::FmhaDispatcher dispatcher(fixed);
-    EXPECT_EQ(dispatcher.getContextBackendWorkspaceSize(), 1024);
+    EXPECT_EQ(dispatcher.getContextBackendWorkspaceSize(1, 16, 64), 1024);
+    EXPECT_EQ(dispatcher.getContextBackendWorkspaceSize(2, 32, 128), 8192);
     auto sliding = fixed;
     sliding.attentionMaskType = tk::ContextAttentionMaskType::SLIDING_OR_CHUNKED_CAUSAL;
-    EXPECT_EQ(tk::FmhaDispatcher(sliding).getContextBackendWorkspaceSize(), 0);
+    EXPECT_EQ(tk::FmhaDispatcher(sliding).getContextBackendWorkspaceSize(1, 16, 64), 0);
     auto softcap = fixed;
     softcap.attnLogitSoftcappingScale = 30;
-    EXPECT_EQ(tk::FmhaDispatcher(softcap).getContextBackendWorkspaceSize(), 0);
+    EXPECT_EQ(tk::FmhaDispatcher(softcap).getContextBackendWorkspaceSize(1, 16, 64), 0);
 
     // The provider handles this call without touching device memory. Distinct
     // pointers make accidental substitution of packed QKV or sequence arrays visible.
-    int query, pool, output, pages[2], qo[2], kv[2], workspace;
+    int query, pool, output, pages[3 * 2 * 4], qo[4], kv[4], workspace;
     tk::MHARunnerParams params{};
-    params.b = 1;
-    params.qSeqLen = params.totalQSeqLen = 64;
-    params.kvSeqLen = params.totalKvSeqLen = 128;
+    params.b = 3;
+    params.qSeqLen = 64;
+    params.totalQSeqLen = 100;
+    params.kvSeqLen = 128;
+    params.totalKvSeqLen = 270;
     params.slidingWindowSize = 128;
     params.qPtr = &query;
     params.outputPtr = &output;
     params.cuQSeqLenPtr = qo;
     params.cuKvSeqLenPtr = kv;
     params.pagedKvCache = tk::KVBlockArray(
-        1, 4, 32, 4 * 64 * 2, 128, 128, 0, false, &pool, nullptr, reinterpret_cast<tk::KVBlockArray::DataType*>(pages));
+        3, 4, 32, 4 * 64 * 2, 128, 128, 0, false, &pool, nullptr, reinterpret_cast<tk::KVBlockArray::DataType*>(pages));
     params.contextBackendWorkspace = &workspace;
     params.contextBackendWorkspaceBytes = 1024;
     dispatcher.run(params);
+    EXPECT_EQ(observed.batchSize, 3);
+    EXPECT_EQ(observed.numQueryTokens, 100);
+    EXPECT_EQ(observed.numKvTokens, 270);
+    EXPECT_EQ(observed.pageTableStride, 4);
     EXPECT_EQ(observed.query, &query);
     EXPECT_EQ(observed.kvPool, &pool);
     EXPECT_EQ(observed.pageTable, pages);

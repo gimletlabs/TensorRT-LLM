@@ -976,7 +976,9 @@ size_t AttentionOp::getWorkspaceSizeForContext(tensorrt_llm::DataType type, int3
     workspaceSizes.sageVScale = sage_v_sfs_buffer_size;
     workspaceSizes.cpWorkspace = cpWorkspaceSize;
     workspaceSizes.fmhaMultiCtasKvScratch = fmha_multi_ctas_kv_scratch_size;
-    workspaceSizes.contextBackend = mEnableContextFMHA ? mFmhaDispatcher->getContextBackendWorkspaceSize() : 0;
+    workspaceSizes.contextBackend = mEnableContextFMHA ? mFmhaDispatcher->getContextBackendWorkspaceSize(max_num_seq,
+                                                             max_num_tokens, std::max(total_kv_len, max_num_tokens))
+                                                       : 0;
     context_workspace_size = AttentionWorkspaceManager::buildContextLayout(workspaceSizes).totalSize;
 
     return context_workspace_size;
@@ -1709,7 +1711,10 @@ int AttentionOp::enqueueContext(EnqueueContextParams<T> const& params, cudaStrea
     workspaceSizes.sageVScale = sage_v_sfs_buffer_size;
     workspaceSizes.cpWorkspace = cpWorkspaceSize;
     workspaceSizes.fmhaMultiCtasKvScratch = fmha_multi_ctas_kv_scratch_size;
-    workspaceSizes.contextBackend = mEnableContextFMHA ? mFmhaDispatcher->getContextBackendWorkspaceSize() : 0;
+    workspaceSizes.contextBackend = mEnableContextFMHA
+        ? mFmhaDispatcher->getContextBackendWorkspaceSize(
+              params.batch_size, params.num_tokens, std::max(params.total_kv_len, params.num_tokens))
+        : 0;
     auto const workspaceLayout = AttentionWorkspaceManager::buildContextLayout(workspaceSizes);
     auto const workspaceViews = AttentionWorkspaceManager::materializeContext<T>(
         params.workspace, workspaceLayout, cpMaxPadedSequenceLength, getHeadSize(), mNumHeads, mNumKVHeads);

@@ -20,7 +20,7 @@
 
 namespace
 {
-size_t workspaceSize(TllmContextAttentionConfigV1 const&) noexcept
+size_t workspaceSize(TllmContextAttentionConfigV1 const&, int32_t, int32_t, int32_t) noexcept
 {
     return 1024;
 }

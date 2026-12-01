@@ -50,7 +50,7 @@ public:
         return mFixedParams.attentionInputLayout != kernels::AttentionInputLayout::PACKED_QKV;
     }
 
-    size_t getContextBackendWorkspaceSize() const;
+    size_t getContextBackendWorkspaceSize(int32_t maxBatchSize, int32_t maxQueryTokens, int32_t maxKvTokens) const;
 
     // Run the fmha kernel.
     void run(tensorrt_llm::kernels::MHARunnerParams runnerParams);
